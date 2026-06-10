@@ -4,6 +4,8 @@ using ParkingManagement.Infrastructure.Services;
 using ParkingManagement.Infrastructure.BackgroundServices;
 using RabbitMQ.Client;
 using System.Reflection;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Resources;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -47,7 +49,22 @@ builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(Assembly.Get
 builder.Services.AddHostedService<OutboxProcessor>();
 builder.Services.AddHostedService<ReservationConsumer>();
 
-// 6. Controllers + Swagger
+// 6. Observabilidad con OpenTelemetry + Prometheus
+builder.Services.AddOpenTelemetry()
+    .ConfigureResource(resource => resource.AddService(
+        serviceName: "ParkingManagement.API",
+        serviceVersion: Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0"))
+    .WithMetrics(metrics =>
+    {
+        metrics
+            .AddAspNetCoreInstrumentation()
+            .AddHttpClientInstrumentation()
+            .AddRuntimeInstrumentation()
+            .AddProcessInstrumentation()
+            .AddPrometheusExporter();
+    });
+
+// 7. Controllers + Swagger
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
@@ -68,8 +85,10 @@ if (app.Environment.IsDevelopment())
 // En Docker solemos desactivar HttpsRedirection si el terminador SSL está fuera
 // app.UseHttpsRedirection(); 
 
+app.UseRouting();
 app.UseAuthorization();
 app.MapControllers();
+app.MapPrometheusScrapingEndpoint("/metrics");
 
 // ==================== Crear/Actualizar Base de Datos con Retries ====================
 

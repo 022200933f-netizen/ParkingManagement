@@ -1,0 +1,122 @@
+{
+  "name": "Parking Assistant Virtual",
+  "nodes": [
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "parking-assistant",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      }
+    },
+    {
+      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+      "name": "Leer documentos RAG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        450,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst path = require('path');\n\nconst ragDir = '/files/rag';\nlet ragContext = '';\n\ntry {\n  const files = fs.readdirSync(ragDir).filter(f => f.endsWith('.md')).sort();\n  files.forEach(file => {\n    const content = fs.readFileSync(path.join(ragDir, file), 'utf-8');\n    ragContext += `--- ${file.replace('.md', '')} ---\\n${content}\\n\\n`;\n  });\n} catch (error) {\n  ragContext = 'Error al cargar documentos RAG: ' + error.message;\n}\n\nconst userMessage = $input.first().json.message || $input.first().json.body?.message || '';\n\nreturn [{ ragContext, userMessage }];"
+      }
+    },
+    {
+      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+      "name": "Gemini AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        650,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={{$env.GEMINI_API_KEY}}",
+        "authentication": "none",
+        "sendBody": true,
+        "bodyContentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "contents[0][parts][0][text]",
+              "value": "Eres el asistente virtual del sistema Parking Management. Responde solo consultas relacionadas con tarifas, horarios, reglamento, metodos de pago, politicas de reservas, disponibilidad de espacios e informacion general del servicio.\n\nSi la pregunta no pertenece al dominio del parqueadero, responde exactamente: \"Solo puedo ayudarte con informacion del sistema de parqueadero.\"\n\nContexto RAG:\n{{$json[\"ragContext\"]}}\n\nPregunta del usuario:\n{{$json[\"userMessage\"]}}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        850,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  \"success\": true,\n  \"response\": $json.candidates[0].content.parts[0].text,\n  \"source\": \"rag+gemini\"\n} }}"
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Leer documentos RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer documentos RAG": {
+      "main": [
+        [
+          {
+            "node": "Gemini AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini AI": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "versionId": "f6a7b8c9-0123-defa-4567-890123456789",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "parking",
+      "id": "e5f6a7b8-c901-23de-fa45-678901234567"
+    }
+  ]
+}
